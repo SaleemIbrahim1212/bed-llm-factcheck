@@ -11,6 +11,7 @@ __pycache__/
 venv/
 *.egg-info/
 
-# Large downloaded AVeriTeC knowledge stores (fetch via fetch_averitec_dev.py)
+# Downloaded corpora & NLTK caches (fetched via scripts)
 data/averitec_dev/
+.nltk_data/
 *.zip

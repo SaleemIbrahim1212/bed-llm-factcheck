@@ -1,112 +1,118 @@
-# Class-Stratified BED-LLM Fact-Checking & AVeriTeC Evaluation Harness
+# bed-llm-factcheck
 
-A clean, modular Python prototype comparing **Class-Stratified Bayesian Experimental Design (`bed_select`)** against low-cost baselines (**`class_aware_free`** and **`free`**) on AVeriTeC-formatted fact-checking tasks.
+Class-Stratified Bayesian Experimental Design (`BED-LLM`) for AVeriTeC fact-checking.
 
-Every method uses the **exact same retriever** and **exact same full-text LLM verdict judge**, so accuracy and URL-recall gains come purely from **question selection**.
+Uses explicit single-token `top_logprobs` over discrete answer buckets (`A/B/C/D`) to compute **Class-Marginalized Expected Information Gain** $I(C; Y \mid x)$ for question selection, sends **only** the winning natural-language question to a retriever, and passes the **full retrieved passages** to a shared LLM judge.
 
 ---
 
-## Quickstart (30 seconds)
+## 1. Setup
 
 ```bash
-# 1. Install dependencies
+git clone https://github.com/SaleemIbrahim1212/bed-llm-factcheck.git
+cd bed-llm-factcheck
 pip install -r requirements.txt
-
-# 2. Run unit tests (BED math + AVeriTeC data/eval pipeline)
-python -m pytest -v
-
-# 3. Run the offline mock AVeriTeC task (no API key needed)
-python averitec_eval.py --mock --overwrite
-
-# 4. Run live against OpenAI / OpenRouter / vLLM / Ollama
-cp .env.example .env   # then set OPENAI_API_KEY, OPENAI_BASE_URL, OPENAI_MODEL
-python averitec_eval.py --data-dir data/mock_averitec --model meta-llama/llama-3.1-8b-instruct --overwrite
 ```
 
----
-
-## Project Layout (Modular Architecture)
-
-```text
-.
-├── models.py                    # Pydantic schemas (Hypothesis, CandidateQuestion, RetrievedPassage, etc.)
-├── prompts.py                   # Class-specific hypothesis prompts, proposer, likelihood, and free-form prompts
-├── bed_math.py                  # Class priors, I(Theta; Y|x), I(C; Y|x), Bayes update, noisy-oracle channel
-├── llm_client.py                # OpenAI-compatible client (OpenAI / OpenRouter / vLLM / Ollama) + MockLLMClient
-├── retriever.py                 # BaseRetriever interface + built-in Okapi BM25 retriever
-├── averitec_data.py             # Loads AVeriTeC dev.json + JSONL/JSON per-claim knowledge_store/<id>.json
-├── averitec_eval.py             # Main evaluation harness (bed_select vs class_aware_free vs free, checkpointing, Macro-F1)
-├── fetch_averitec_dev.py        # Selectively extracts official AVeriTeC dev knowledge stores via HTTP Range
-├── run_myopic_experiment.py     # Controlled 1-turn post-cutoff myopic experiment script
-├── main.py                      # Single-claim interactive BED-LLM CLI viewer (--mock / --compare)
-├── data/mock_averitec/          # Realistic mock AVeriTeC task matching the exact official AVeriTeC schema
-│   ├── dev.json                 # 4 post-cutoff claims (1 per AVeriTeC class) with metadata & gold Q+A URLs
-│   └── knowledge_store/         # Per-claim JSONL files (0.json..3.json) with {"url", "query", "url2text"}
-├── results/                     # Saved pilot JSON/JSONL traces (Llama-3.1-8B mock & real AVeriTeC dev-12)
-└── tests/
-    ├── test_bed_math.py         # Unit tests for EIG, class priors, Bayes update, and oracle noise channel
-    └── test_averitec_pipeline.py # End-to-end tests for AVeriTeC loader, chunker, metrics, and mock eval
-```
-
----
-
-## Running on Real AVeriTeC Data
-
-You can selectively fetch official AVeriTeC `dev.json` + stratified per-claim knowledge stores **without** downloading the full 11.5 GB archive using HTTP Range extraction:
+Configure an OpenAI-compatible endpoint (OpenRouter, OpenAI, vLLM, or Ollama) for live runs:
 
 ```bash
-# Fetch official dev.json + 12 stratified per-claim knowledge stores (3 per class)
-python fetch_averitec_dev.py --per-class 3
+cp .env.example .env
+```
 
-# Evaluate (automatically checkpoints & resumes)
+Edit `.env` with your credentials (example for OpenRouter):
+
+```env
+OPENAI_BASE_URL=https://openrouter.ai/api/v1
+OPENAI_API_KEY=your-key-here
+OPENAI_MODEL=meta-llama/llama-3.1-8b-instruct
+```
+
+*(Any model/endpoint that supports `logprobs=True` and `top_logprobs` works.)*
+
+---
+
+## 2. Verify Offline (No API Key Needed)
+
+Run the unit tests (BED math + AVeriTeC loader/metrics):
+
+```bash
+python -m pytest -v
+```
+
+Run the mock AVeriTeC evaluation harness (`data/mock_averitec/`):
+
+```bash
+python averitec_eval.py --mock --overwrite
+```
+
+Run the single-claim interactive CLI viewer:
+
+```bash
+python main.py --mock --objective class
+python main.py --mock --compare
+```
+
+---
+
+## 3. Run on Real AVeriTeC `dev`
+
+### Step A — Fetch official `dev.json` + stratified knowledge stores
+Selectively extracts only the needed per-claim `<claim_id>.json` files from the 11.5 GB HuggingFace archive via HTTP Range requests (takes ~1 minute for 12 claims):
+
+```bash
+# 3 claims per AVeriTeC class = 12 claims total (use --per-class 10 for 40 claims)
+python fetch_averitec_dev.py --per-class 3
+```
+
+### Step B — Run evaluation (`bed_select` vs. `class_aware_free` vs. `free`)
+Automatically checkpoints every claim to JSONL so interrupted runs resume cleanly:
+
+```bash
 python averitec_eval.py \
   --data-dir data/averitec_dev \
   --claims-file dev_stratified_12.json \
+  --methods bed_select class_aware_free free \
   --max-turns 2 \
   --top-k 3 \
   --model meta-llama/llama-3.1-8b-instruct \
-  --output results/averitec_real_dev12.jsonl
+  --output results/averitec_real_dev12_llama31_8b.jsonl
 ```
 
-Or point `--data-dir` directly at an existing local AVeriTeC folder (`averitec_data.py` auto-detects `knowledge_store/<id>.json`, `output_dev/<id>.json`, and `data_store/dev/<id>.json`).
+### Step C — Score against the official AVeriTeC Shared-Task baseline
+Scores your JSONL output head-to-head against the official `AVeriTeC-BLOOM-7b` baseline using the exact official Hungarian-METEOR `AVeriTeCEvaluator` (auto-downloads `dev.json`, official baseline predictions, and NLTK `punkt_tab`/`wordnet` if missing):
 
-### Pilot Result (Official AVeriTeC `dev`, `N = 12` stratified, `meta-llama/llama-3.1-8b-instruct`, BM25 `top_k=3`, `max_turns=2`)
+```bash
+python score_against_official.py \
+  --eval-jsonl results/averitec_real_dev12_llama31_8b.jsonl \
+  --include-full-500
+```
 
-| Method | Accuracy | Macro-F1 | Supported F1 | Refuted F1 | Conflicting F1 | NEI F1 | Avg Calls / Claim |
+---
+
+## 4. Other Scripts & Custom Retrievers
+
+- **Post-cutoff strictly myopic 1-turn benchmark (4 unseen 2025–2026 claims):**
+  ```bash
+  python run_myopic_experiment.py --model meta-llama/llama-3.1-8b-instruct
+  ```
+- **Single-claim live BED loop (`class` vs. `hypothesis` vs. `baseline` vs. `free`):**
+  ```bash
+  python main.py --compare --model meta-llama/llama-3.1-8b-instruct --oracle-miss 0.10 --oracle-eps 0.04 --logprob-temp 1.0
+  ```
+- **Swap BM25 for FAISS + `mxbai-embed-large-v1`:**
+  Implement `BaseRetriever` (from `retriever.py`) and register it inside `build_retriever()` in `averitec_data.py`, then pass `--retriever faiss` to `averitec_eval.py`.
+
+---
+
+## Pilot Results (Official AVeriTeC `dev`, `N = 12` Stratified, `meta-llama/llama-3.1-8b-instruct`, BM25 `top_k=3`, `max_turns=2`)
+
+| System | Acc | Macro-F1 | Q-Only | Q+A | AV@0.20 | **AV@0.25*** | AV@0.30 |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`bed_select`** *(Class EIG)* | **50.0%** | **0.452** | **0.857** | **0.667** | **0.286** | 0.000 | 95.0 |
-| **`free`** *(Unconstrained)* | 33.3% | 0.312 | 0.333 | 0.667 | 0.250 | 0.000 | 3.0 |
-| **`class_aware_free`** *(4-class prompt)* | 25.0% | 0.229 | 0.333 | 0.333 | 0.250 | 0.000 | 3.0 |
+| Official `AVeriTeC-BLOOM-7b` *(All 500 dev)* | 54.6% | 0.321 | 0.240 | 0.185 | 0.184 | **0.092** | 0.050 |
+| Official `AVeriTeC-BLOOM-7b` *(Same 12)* | 16.7% | 0.091 | 0.224 | 0.196 | 0.083 | **0.083** | 0.000 |
+| **`bed_select`** *(Class EIG)* | **50.0%** | **0.452** | 0.277 | 0.233 | **0.333** | **0.250** | 0.167 |
+| **`free`** *(Unconstrained)* | 33.3% | 0.312 | 0.273 | **0.276** | 0.250 | **0.250** | **0.250** |
+| **`class_aware_free`** *(4-class prompt)* | 25.0% | 0.229 | **0.307** | 0.250 | 0.167 | 0.167 | 0.083 |
 
----
-
-## Swapping BM25 for FAISS + `mxbai-embed-large-v1`
-
-Only **one** function needs a 10-line addition — `build_retriever()` in `averitec_data.py`:
-
-```python
-# In retriever.py (or a new faiss_retriever.py):
-class FAISSRetriever(BaseRetriever):
-    def __init__(self, passages: list[RetrievedPassage], model_name: str = "mixedbread-ai/mxbai-embed-large-v1"):
-        ...
-    def retrieve(self, query: str, top_k: int = 3) -> list[RetrievedPassage]:
-        ...
-
-# In averitec_data.py -> build_retriever():
-if backend == "faiss":
-    return FAISSRetriever(passages)
-```
-
-Then run with `--retriever faiss` — zero changes needed in `averitec_eval.py`, `bed_math.py`, or `llm_client.py`.
-
----
-
-## Evaluation Methods Explained
-
-| Flag (`--methods`) | How It Picks Questions | Verdict Judge | Approx. Calls / Turn |
-| :--- | :--- | :--- | :---: |
-| `bed_select` | Generates 8 class-stratified hypotheses, proposes `M=5` candidates, picks $\arg\max_x I(C; Y \mid x)$ via `top_logprobs` | Shared Full-Text LLM Judge | ~45 (+1 judge) |
-| `class_aware_free` | Single LLM call explicitly reminded of all 4 AVeriTeC classes (no EIG / no logprobs) | Shared Full-Text LLM Judge | 1 (+1 judge) |
-| `free` | Unconstrained free-form LLM questioner (no 4-class framing, no EIG) | Shared Full-Text LLM Judge | 1 (+1 judge) |
-
-Metrics printed per method: **4-Class Accuracy**, **Macro-F1**, **Gold-URL Retrieval Recall**, and **Avg LLM Calls / Claim**.
+*\* Official FEVER / AVeriTeC Shared-Task headline metric (veracity accuracy gated by Hungarian METEOR Q+A > 0.25).*
