@@ -1,0 +1,258 @@
+{
+  "model": "meta-llama/llama-3.1-8b-instruct",
+  "config": {
+    "model": "meta-llama/llama-3.1-8b-instruct",
+    "num_candidates": 5,
+    "proposer_temp": 1.1,
+    "oracle_miss": 0.1,
+    "oracle_eps": 0.04,
+    "logprob_temp": 1.0,
+    "out": "results/myopic_llama31_8b.json"
+  },
+  "results": [
+    {
+      "case_id": "case-01-cherrypick",
+      "claim": "NordGrid Energy cut its total carbon emissions by 42% in 2025 compared to 2022.",
+      "claim_date": "2026-05-15",
+      "gold_verdict": "Conflicting Evidence/Cherrypicking",
+      "no_search": {
+        "verdict": "Not Enough Evidence",
+        "confidence": 1.0,
+        "rationale": "The passage does not contain any information about NordGrid Energy's carbon emissions or any specific data points for comparison.",
+        "correct": false
+      },
+      "free_myopic": {
+        "question": "What are NordGrid Energy's reported total carbon emissions for 2022 and 2025?",
+        "doc_id": "ng-02",
+        "doc_title": "Independent 2025 ESG Audit of NordGrid Energy Total Emissions (Scope 1, 2 & 3)",
+        "bm25_score": 5.7224,
+        "verdict": "Refuted",
+        "confidence": 1.0,
+        "rationale": "The passage directly contradicts the claim, stating that NordGrid Energy's total carbon emissions actually increased by 6% between 2022 and 2025, not decreased by 42%.",
+        "correct": false
+      },
+      "bed_myopic": {
+        "question": "What were NordGrid Energy's total carbon emissions in 2025 according to their official sustainable development reports?",
+        "cls_eig": 0.7195,
+        "hyp_eig": 0.8267,
+        "all_candidate_eigs": [
+          {
+            "question": "What were NordGrid Energy's total carbon emissions in 2025 according to their official sustainable development reports?",
+            "cls_eig": 0.7195,
+            "hyp_eig": 0.8267
+          },
+          {
+            "question": "What percentage reduction in total carbon emissions did NordGrid Energy report for any period between 2022 and 2025 compared to 2022, according to publicly available and verifiable data sources?",
+            "cls_eig": 0.627,
+            "hyp_eig": 0.8239
+          },
+          {
+            "question": "What were the total carbon emissions for NordGrid Energy in 2022, according to their official reports or filings?",
+            "cls_eig": 0.529,
+            "hyp_eig": 0.6341
+          },
+          {
+            "question": "What were NordGrid Energy's total carbon emissions in 2022 according to publicly available, authoritative data?",
+            "cls_eig": 0.4264,
+            "hyp_eig": 0.5809
+          },
+          {
+            "question": "How much did NordGrid Energy's total carbon emissions decrease from 2022 to 2024 according to its most recent publicly available sustainability or climate report?",
+            "cls_eig": 0.2632,
+            "hyp_eig": 0.3645
+          }
+        ],
+        "doc_id": "ng-02",
+        "doc_title": "Independent 2025 ESG Audit of NordGrid Energy Total Emissions (Scope 1, 2 & 3)",
+        "bm25_score": 4.9283,
+        "verdict": "Refuted",
+        "confidence": 1.0,
+        "rationale": "The passage directly contradicts the claim, stating that NordGrid Energy's total carbon emissions actually increased by 6% between 2022 and 2025, not decreased by 42%.",
+        "correct": false
+      }
+    },
+    {
+      "case_id": "case-02-refuted",
+      "claim": "The 2025 Pacific Rim Semiconductor Accord reduced average U.S. wafer import tariffs from 18% to 0%.",
+      "claim_date": "2026-04-10",
+      "gold_verdict": "Refuted",
+      "no_search": {
+        "verdict": "Not Enough Evidence",
+        "confidence": 1.0,
+        "rationale": "The passage does not contain any information about the 2025 Pacific Rim Semiconductor Accord or U.S. wafer import tariffs.",
+        "correct": false
+      },
+      "free_myopic": {
+        "question": "What international trade agreements were signed in 2025?",
+        "doc_id": "pr-04",
+        "doc_title": "Signatories to the 2025 Pacific Rim Semiconductor Accord",
+        "bm25_score": 1.4757,
+        "verdict": "Refuted",
+        "confidence": 1.0,
+        "rationale": "The passage confirms the 2025 Pacific Rim Semiconductor Accord was signed, but it does not mention the reduction of U.S. wafer import tariffs from 18% to 0%.",
+        "correct": true
+      },
+      "bed_myopic": {
+        "question": "What is the exact percentage reduction in average U.S. wafer import tariffs following the implementation of the 2025 Pacific Rim Semiconductor Accord?",
+        "cls_eig": 0.6471,
+        "hyp_eig": 0.8197,
+        "all_candidate_eigs": [
+          {
+            "question": "What is the exact percentage reduction in average U.S. wafer import tariffs following the implementation of the 2025 Pacific Rim Semiconductor Accord?",
+            "cls_eig": 0.6471,
+            "hyp_eig": 0.8197
+          },
+          {
+            "question": "What are the average effective tariffs on U.S. wafer imports before and after the implementation of any notable trade agreements in 2024 and 2025?",
+            "cls_eig": 0.6027,
+            "hyp_eig": 0.765
+          },
+          {
+            "question": "What are the average U.S. tariffs imposed on international wafer imports immediately before and immediately after 2025?",
+            "cls_eig": 0.5586,
+            "hyp_eig": 0.7246
+          },
+          {
+            "question": "What were the average U.S. wafer import tariffs on December 31, 2024, and on December 31, 2025?",
+            "cls_eig": 0.5452,
+            "hyp_eig": 0.7011
+          },
+          {
+            "question": "What was the average U.S. wafer import tariff rates on January 1st, 2025 and on January 1st, 2026, according to the U.S. International Trade Commission?",
+            "cls_eig": 0.5346,
+            "hyp_eig": 0.6756
+          }
+        ],
+        "doc_id": "pr-01",
+        "doc_title": "Final Tariff Schedule of the 2025 Pacific Rim Semiconductor Accord",
+        "bm25_score": 8.3844,
+        "verdict": "Refuted",
+        "confidence": 1.0,
+        "rationale": "The passage directly contradicts the claim, stating that average U.S. wafer import tariffs were reduced from 18% to 9.5%, not 0%.",
+        "correct": true
+      }
+    },
+    {
+      "case_id": "case-03-supported",
+      "claim": "Veridian Rail's Alpine Tunnel Line achieved an average on-time arrival rate above 96% throughout 2025.",
+      "claim_date": "2026-03-20",
+      "gold_verdict": "Supported",
+      "no_search": {
+        "verdict": "Not Enough Evidence",
+        "confidence": 1.0,
+        "rationale": "The passage does not contain any information about Veridian Rail's Alpine Tunnel Line or its on-time arrival rate in 2025.",
+        "correct": false
+      },
+      "free_myopic": {
+        "question": "What are the annual on-time arrival rates for Veridian Rail's Alpine Tunnel Line in 2025?",
+        "doc_id": "vr-01",
+        "doc_title": "2025 Annual Rail Punctuality Report \u2014 Veridian Rail Alpine Tunnel Line",
+        "bm25_score": 4.6819,
+        "verdict": "Supported",
+        "confidence": 1.0,
+        "rationale": "The passage directly confirms the claim with an audited 2025 average on-time arrival rate of 96.8% under the standard European punctuality definition.",
+        "correct": true
+      },
+      "bed_myopic": {
+        "question": "What is the average on-time arrival rate for Veridian Rail's Alpine Tunnel Line in 2025, as reported by a reputable rail industry authority?",
+        "cls_eig": 0.9958,
+        "hyp_eig": 1.0006,
+        "all_candidate_eigs": [
+          {
+            "question": "What is the average on-time arrival rate for Veridian Rail's Alpine Tunnel Line in 2025, as reported by a reputable rail industry authority?",
+            "cls_eig": 0.9958,
+            "hyp_eig": 1.0006
+          },
+          {
+            "question": "What is the reported average on-time arrival rate for Veridian Rail's Alpine Tunnel Line in 2025 according to Veridian Rail's official publicly disclosed performance metrics?",
+            "cls_eig": 0.929,
+            "hyp_eig": 0.9731
+          },
+          {
+            "question": "What was the average on-time arrival rate of Veridian Rail's Alpine Tunnel Line in 2025 according to the latest available official report or data release?",
+            "cls_eig": 0.915,
+            "hyp_eig": 0.9974
+          },
+          {
+            "question": "What is Veridian Rail's reported on-time arrival rate percentage for the Alpine Tunnel Line in 2025, according to official company or industry statistics?",
+            "cls_eig": 0.9048,
+            "hyp_eig": 0.9823
+          },
+          {
+            "question": "What is the published on-time arrival rate for the Veridian Rail Alpine Tunnel Line in any available year preceding 2025?",
+            "cls_eig": 0.2176,
+            "hyp_eig": 0.3371
+          }
+        ],
+        "doc_id": "vr-01",
+        "doc_title": "2025 Annual Rail Punctuality Report \u2014 Veridian Rail Alpine Tunnel Line",
+        "bm25_score": 5.8421,
+        "verdict": "Supported",
+        "confidence": 1.0,
+        "rationale": "The passage directly confirms the claim with an average on-time arrival rate of 96.8% in 2025, staying above 96.1% in every quarter.",
+        "correct": true
+      }
+    },
+    {
+      "case_id": "case-04-nei",
+      "claim": "Helios BioLabs' Phase III trial of compound HB-409 reduced migraine frequency by more than 60% compared to placebo.",
+      "claim_date": "2026-06-01",
+      "gold_verdict": "Not Enough Evidence",
+      "no_search": {
+        "verdict": "Not Enough Evidence",
+        "confidence": 1.0,
+        "rationale": "No external passage was retrieved to verify the claim.",
+        "correct": true
+      },
+      "free_myopic": {
+        "question": "What are the results of Helios BioLabs' Phase III trial of compound HB-409?",
+        "doc_id": "hb-01",
+        "doc_title": "ClinicalTrials Registry Status: Helios BioLabs HB-409 Phase III Study",
+        "bm25_score": 5.4753,
+        "verdict": "Not Enough Evidence",
+        "confidence": 1.0,
+        "rationale": "The passage does not contain any efficacy results comparing HB-409 against placebo, only stating that topline data is scheduled for Q4 2026.",
+        "correct": true
+      },
+      "bed_myopic": {
+        "question": "What was the actual migraine frequency reduction percentage compared to placebo in Helios BioLabs' Phase III trial of HB-409 as of the claim's date (2026-06-01) as per credible, official trial results or publications?",
+        "cls_eig": 0.8399,
+        "hyp_eig": 0.9133,
+        "all_candidate_eigs": [
+          {
+            "question": "What was the actual migraine frequency reduction percentage compared to placebo in Helios BioLabs' Phase III trial of HB-409 as of the claim's date (2026-06-01) as per credible, official trial results or publications?",
+            "cls_eig": 0.8399,
+            "hyp_eig": 0.9133
+          },
+          {
+            "question": "What was the statistically significant reduction in migraine frequency observed in Helios BioLabs' Phase III trial of compound HB-409 compared to placebo, citing sources such as the trial's publication in a reputable medical journal?",
+            "cls_eig": 0.721,
+            "hyp_eig": 0.8476
+          },
+          {
+            "question": "What is the exact percentage reduction in migraine frequency achieved by Helios BioLabs' HB-409 compound in the Phase III trial, compared to a placebo, according to a 2026 peer-reviewed publication?",
+            "cls_eig": 0.6948,
+            "hyp_eig": 0.8524
+          },
+          {
+            "question": "What was the exact efficacy reported for Helios BioLabs' HB-409 Phase III trial versus a placebo?",
+            "cls_eig": 0.5526,
+            "hyp_eig": 0.6454
+          },
+          {
+            "question": "What percentage reduction in migraine frequency did participants experience in the active treatment group compared to placebo in Helios BioLabs' Phase III trial of HB-409, as reported in a peer-reviewed publication or official trial results on or before 2026-06-01?",
+            "cls_eig": 0.4735,
+            "hyp_eig": 0.5218
+          }
+        ],
+        "doc_id": "hb-01",
+        "doc_title": "ClinicalTrials Registry Status: Helios BioLabs HB-409 Phase III Study",
+        "bm25_score": 7.5059,
+        "verdict": "Not Enough Evidence",
+        "confidence": 1.0,
+        "rationale": "The passage does not contain sufficient or released data to confirm or refute the claim, as it explicitly states that no interim or final Phase III efficacy results have been unblinded or released.",
+        "correct": true
+      }
+    }
+  ]
+}

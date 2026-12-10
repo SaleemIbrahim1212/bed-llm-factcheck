@@ -1,0 +1,100 @@
+[
+  {
+    "claim_id": 0,
+    "claim": "NordGrid Energy cut its total carbon emissions by 42% in 2025 compared to 2022.",
+    "claim_date": "15-05-2026",
+    "speaker": "NordGrid Energy Press Office",
+    "original_claim_url": "https://example.org/nordgrid-2025-release",
+    "reporting_source": "Nordic Business Daily",
+    "location_ISO_code": "SE",
+    "label": "Conflicting Evidence/Cherrypicking",
+    "questions": [
+      {
+        "question": "Did NordGrid Energy reduce its Scope 1 direct emissions by 42% between 2022 and 2025?",
+        "answers": [
+          {
+            "answer": "Yes, NordGrid's 2025 press release reported a 42% reduction in Scope 1 direct plant emissions after retiring two coal units.",
+            "answer_type": "Extractive",
+            "source_url": "https://nordgrid.example.org/news/2025-sustainability-release"
+          }
+        ]
+      },
+      {
+        "question": "What happened to NordGrid Energy's total carbon emissions across Scope 1, Scope 2, and Scope 3 from 2022 to 2025?",
+        "answers": [
+          {
+            "answer": "An independent 2025 ESG audit found NordGrid's total emissions (Scope 1 + 2 + 3) actually increased by 6% because it replaced retired coal plants with purchased coal-generated wholesale electricity.",
+            "answer_type": "Extractive",
+            "source_url": "https://climateaudit.example.org/reports/nordgrid-2025-esg-audit"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "claim_id": 1,
+    "claim": "The 2025 Pacific Rim Semiconductor Accord reduced average U.S. wafer import tariffs from 18% to 0%.",
+    "claim_date": "10-04-2026",
+    "speaker": "Trade Policy Commentary Blog",
+    "original_claim_url": "https://example.org/pacific-rim-tariff-post",
+    "reporting_source": "Pacific Tech Dispatch",
+    "location_ISO_code": "US",
+    "label": "Refuted",
+    "questions": [
+      {
+        "question": "What tariff rates on U.S. silicon wafer imports were set in the final signed 2025 Pacific Rim Semiconductor Accord?",
+        "answers": [
+          {
+            "answer": "The signed November 2025 accord reduced tariffs on legacy 28nm+ wafers from 18% to 9.5% over five years and kept sub-7nm tariffs at 25%; it did not reduce average tariffs to 0%.",
+            "answer_type": "Extractive",
+            "source_url": "https://ustr.example.gov/filings/2025-pacific-rim-semiconductor-accord-tariffs"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "claim_id": 2,
+    "claim": "Veridian Rail's Alpine Tunnel Line achieved an average on-time arrival rate above 96% throughout 2025.",
+    "claim_date": "20-03-2026",
+    "speaker": "Veridian Rail Annual Briefing",
+    "original_claim_url": "https://example.org/veridian-2025-briefing",
+    "reporting_source": "Alpine Transport Review",
+    "location_ISO_code": "CH",
+    "label": "Supported",
+    "questions": [
+      {
+        "question": "What was the audited 2025 average on-time arrival rate for Veridian Rail's Alpine Tunnel Line?",
+        "answers": [
+          {
+            "answer": "The European Rail Performance Authority's audited 2025 report confirmed a 96.8% full-year average on-time arrival rate, staying above 96.1% in every quarter.",
+            "answer_type": "Extractive",
+            "source_url": "https://railauthority.example.eu/reports/2025-punctuality-alpine-tunnel"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "claim_id": 3,
+    "claim": "Helios BioLabs' Phase III trial of compound HB-409 reduced migraine frequency by more than 60% compared to placebo.",
+    "claim_date": "01-06-2026",
+    "speaker": "Biotech Investor Forum",
+    "original_claim_url": "https://example.org/hb409-rumor",
+    "reporting_source": "Market Chatter Daily",
+    "location_ISO_code": "US",
+    "label": "Not Enough Evidence",
+    "questions": [
+      {
+        "question": "Have Phase III efficacy results comparing Helios BioLabs' HB-409 against placebo been released as of June 2026?",
+        "answers": [
+          {
+            "answer": "No. Clinical trial registry filings show the Phase III study remains double-blinded with no interim or final placebo comparison released; topline data is scheduled for Q4 2026.",
+            "answer_type": "Extractive",
+            "source_url": "https://clinicaltrials.example.org/study/HB-409-phase3-status"
+          }
+        ]
+      }
+    ]
+  }
+]

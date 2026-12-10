@@ -1,0 +1,16 @@
+# Secrets & local environment
+.env
+.env.*
+!.env.example
+
+# Python caches & virtual environments
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+
+# Large downloaded AVeriTeC knowledge stores (fetch via fetch_averitec_dev.py)
+data/averitec_dev/
+*.zip
