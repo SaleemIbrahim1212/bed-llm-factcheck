@@ -13,6 +13,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import tempfile
+import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any, Literal
 
@@ -35,12 +38,13 @@ from bed_math import (
     compute_eig_hypothesis,
     normalize_class_priors,
 )
+from fetch_averitec_dev import RemoteKnowledgeStoreClient
 from llm_client import BaseLLMClient, MockLLMClient, OpenAILLMClient
 from models import VERDICT_CLASSES, RetrievedPassage, VerdictClass
 from prompts import format_qa_history
 from retriever import BaseRetriever
 
-EvalMethod = Literal["bed_select", "class_aware_free", "free"]
+EvalMethod = Literal["bed_select", "class_aware_free", "free", "parallel_multi_query"]
 
 # ---------------------------------------------------------------------------
 # Prompts shared across evaluation methods
@@ -78,6 +82,31 @@ FULL_TEXT_JUDGE_SYSTEM = (
     "You are an impartial AVeriTeC fact-checking judge. Evaluate the claim STRICTLY from the "
     "retrieved evidence passages below. Do not rely on unverified assumptions. Return strictly valid JSON."
 )
+
+PARALLEL_MULTI_QUERY_SYSTEM = (
+    "You are an expert investigative fact-checker generating 3 distinct, non-redundant search "
+    "questions in a single pass to cover all verification angles. Return strictly valid JSON."
+)
+
+PARALLEL_MULTI_QUERY_TEMPLATE = """\
+Claim: "{claim}"
+Claim Date: {claim_date}
+Speaker / Source: {metadata}
+
+Generate exactly {num_queries} distinct, standalone natural-language search questions that together cover all key verification angles:
+1. Direct empirical / authoritative check of the core factual claim and numbers.
+2. Counter-evidence, broader context, or cherry-picking / scope check.
+3. Official source, date, or data-availability verification as of {claim_date}.
+
+Return strictly valid JSON:
+{{
+  "questions": [
+    "Question 1...",
+    "Question 2...",
+    "Question 3..."
+  ]
+}}
+"""
 
 FULL_TEXT_JUDGE_TEMPLATE = """\
 Claim: "{claim}"
@@ -160,6 +189,41 @@ def _propose_class_aware_free_question(
     )
     q = str(data.get("question", "") or "").strip() or f"Verify: {item.claim}"
     return q, 1
+
+
+def _propose_parallel_multi_queries(
+    client: BaseLLMClient,
+    item: AVeriTeCClaim,
+    num_queries: int = 3,
+) -> tuple[list[str], int]:
+    """Generate `num_queries` orthogonal questions in 1 single LLM call (no EIG)."""
+    if isinstance(client, MockLLMClient):
+        return (
+            [
+                f"Official 2025-2026 audited data for: {item.claim}",
+                f"Broader totals, counter-evidence, or cherry-picking check for: {item.claim}",
+                f"Authoritative registry, filing, or release status as of {item.claim_date}: {item.claim}",
+            ][:num_queries],
+            1,
+        )
+
+    assert isinstance(client, OpenAILLMClient)
+    prompt = PARALLEL_MULTI_QUERY_TEMPLATE.format(
+        claim=item.claim,
+        claim_date=item.claim_date or "Unknown",
+        metadata=_format_metadata(item),
+        num_queries=num_queries,
+    )
+    data = client._generate_json(
+        system_prompt=PARALLEL_MULTI_QUERY_SYSTEM,
+        user_prompt=prompt,
+        temperature=0.5,
+    )
+    raw_qs = data.get("questions") or []
+    questions = [str(q).strip() for q in raw_qs if str(q).strip()][:num_queries]
+    if not questions:
+        questions = [f"Verify: {item.claim}"]
+    return questions, 1
 
 
 def _judge_full_evidence(
@@ -289,62 +353,86 @@ def evaluate_single_claim(
     total_calls = 0
     hypotheses = None
 
-    for turn in range(1, max_turns + 1):
-        cls_eig: float | None = None
-        hyp_eig: float | None = None
-
-        if method == "bed_select":
-            question, cls_eig, hyp_eig, hypotheses, calls = _select_bed_question(
-                client=client,
-                item=item,
-                qa_history=qa_history,
-                num_candidates=num_candidates,
-                proposer_temp=proposer_temp,
-                oracle_miss=oracle_miss,
-                oracle_eps=oracle_eps,
-                hypotheses=hypotheses,
+    if method == "parallel_multi_query":
+        num_q = 3
+        k_per_q = max(1, (max_turns * top_k) // num_q)
+        questions, calls = _propose_parallel_multi_queries(client, item, num_queries=num_q)
+        total_calls += calls
+        for q_idx, question in enumerate(questions, start=1):
+            passages = retriever.retrieve(question, top_k=k_per_q)
+            passages_text = _format_passages(passages)
+            for p in passages:
+                if p.source and p.source not in retrieved_urls:
+                    retrieved_urls.append(p.source)
+            turns.append(
+                {
+                    "turn": q_idx,
+                    "question": question,
+                    "cls_eig": None,
+                    "hyp_eig": None,
+                    "doc_ids": [p.doc_id for p in passages],
+                    "urls": [p.source for p in passages],
+                    "top_score": passages[0].score if passages else 0.0,
+                    "passages_text": passages_text,
+                }
             )
-            total_calls += calls
-        elif method == "class_aware_free":
-            question, calls = _propose_class_aware_free_question(client, item, qa_history)
-            total_calls += calls
-        else:
-            if isinstance(client, MockLLMClient):
-                question = f"Search information about: {item.claim}"
-            else:
-                dec = client.freeform_step(
-                    claim=item.claim,
-                    claim_date=item.claim_date or "Unknown",
+    else:
+        for turn in range(1, max_turns + 1):
+            cls_eig: float | None = None
+            hyp_eig: float | None = None
+
+            if method == "bed_select":
+                question, cls_eig, hyp_eig, hypotheses, calls = _select_bed_question(
+                    client=client,
+                    item=item,
                     qa_history=qa_history,
-                    turn=turn,
-                    max_turns=max_turns,
-                    force_verdict=False,
+                    num_candidates=num_candidates,
+                    proposer_temp=proposer_temp,
+                    oracle_miss=oracle_miss,
+                    oracle_eps=oracle_eps,
+                    hypotheses=hypotheses,
                 )
-                question = dec.question or f"Verify: {item.claim}"
-            total_calls += 1
+                total_calls += calls
+            elif method == "class_aware_free":
+                question, calls = _propose_class_aware_free_question(client, item, qa_history)
+                total_calls += calls
+            else:
+                if isinstance(client, MockLLMClient):
+                    question = f"Search information about: {item.claim}"
+                else:
+                    dec = client.freeform_step(
+                        claim=item.claim,
+                        claim_date=item.claim_date or "Unknown",
+                        qa_history=qa_history,
+                        turn=turn,
+                        max_turns=max_turns,
+                        force_verdict=False,
+                    )
+                    question = dec.question or f"Verify: {item.claim}"
+                total_calls += 1
 
-        passages = retriever.retrieve(question, top_k=top_k)
-        passages_text = _format_passages(passages)
-        for p in passages:
-            if p.source and p.source not in retrieved_urls:
-                retrieved_urls.append(p.source)
+            passages = retriever.retrieve(question, top_k=top_k)
+            passages_text = _format_passages(passages)
+            for p in passages:
+                if p.source and p.source not in retrieved_urls:
+                    retrieved_urls.append(p.source)
 
-        # Compact answer summary fed into next turn's Q&A history (when max_turns > 1).
-        summary_ans = passages[0].text[:260] if passages else "(no passage retrieved)"
-        qa_history.append((question, summary_ans))
+            # Compact answer summary fed into next turn's Q&A history (when max_turns > 1).
+            summary_ans = passages[0].text[:260] if passages else "(no passage retrieved)"
+            qa_history.append((question, summary_ans))
 
-        turns.append(
-            {
-                "turn": turn,
-                "question": question,
-                "cls_eig": round(cls_eig, 4) if cls_eig is not None else None,
-                "hyp_eig": round(hyp_eig, 4) if hyp_eig is not None else None,
-                "doc_ids": [p.doc_id for p in passages],
-                "urls": [p.source for p in passages],
-                "top_score": passages[0].score if passages else 0.0,
-                "passages_text": passages_text,
-            }
-        )
+            turns.append(
+                {
+                    "turn": turn,
+                    "question": question,
+                    "cls_eig": round(cls_eig, 4) if cls_eig is not None else None,
+                    "hyp_eig": round(hyp_eig, 4) if hyp_eig is not None else None,
+                    "doc_ids": [p.doc_id for p in passages],
+                    "urls": [p.source for p in passages],
+                    "top_score": passages[0].score if passages else 0.0,
+                    "passages_text": passages_text,
+                }
+            )
 
     judgment, judge_calls = _judge_full_evidence(client=client, item=item, turns=turns)
     total_calls += judge_calls
@@ -497,15 +585,47 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--methods",
         nargs="+",
-        choices=["bed_select", "class_aware_free", "free"],
+        choices=["bed_select", "class_aware_free", "free", "parallel_multi_query"],
         default=["bed_select", "class_aware_free", "free"],
         help="Methods to evaluate side-by-side.",
     )
     parser.add_argument(
+        "--stream-hf-split",
+        type=str,
+        choices=["dev", "train"],
+        default=None,
+        help="Stream per-claim knowledge stores on demand from HuggingFace ZIPs and delete temp files after each claim.",
+    )
+    parser.add_argument(
+        "--claim-workers",
+        type=int,
+        default=1,
+        help="Number of claims to evaluate concurrently (default: 1; use 3-4 for large batches).",
+    )
+    parser.add_argument(
         "--retriever",
         type=str,
+        choices=["bm25", "faiss", "hybrid"],
         default="bm25",
-        help="Retriever backend (default: bm25; extend averitec_data.build_retriever for FAISS).",
+        help="Retriever backend: 'bm25' (lexical), 'faiss' (full dense mxbai-embed-large-v1), or 'hybrid' (BM25->dense).",
+    )
+    parser.add_argument(
+        "--embed-model",
+        type=str,
+        default="mixedbread-ai/mxbai-embed-large-v1",
+        help="HuggingFace embedding model for --retriever faiss/hybrid.",
+    )
+    parser.add_argument(
+        "--embed-cache-dir",
+        type=str,
+        default=None,
+        help="Optional directory to cache dense passage embeddings (.npy) across runs.",
+    )
+    parser.add_argument(
+        "--hybrid-pool",
+        type=int,
+        default=300,
+        help="BM25 candidate pool size reranked by dense embeddings when --retriever hybrid.",
     )
     parser.add_argument("--limit", type=int, default=None, help="Max number of claims to evaluate.")
     parser.add_argument("--max-turns", type=int, default=1, help="Search turns per claim (1 = strictly myopic).")
@@ -513,7 +633,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--chunk-sentences", type=int, default=8, help="Sentences per knowledge-store chunk.")
     parser.add_argument("--stride", type=int, default=6, help="Sentence stride between chunks.")
     parser.add_argument("--num-candidates", type=int, default=5, help="BED candidate questions M per turn.")
-    parser.add_argument("--proposer-temp", type=float, default=1.1, help="BED candidate proposer temperature.")
+    parser.add_argument("--proposer-temp", type=float, default=0.6, help="BED candidate proposer temperature.")
     parser.add_argument("--oracle-miss", type=float, default=0.10, help="Noisy-oracle Bucket D miss probability.")
     parser.add_argument("--oracle-eps", type=float, default=0.04, help="Noisy-oracle uniform confusion noise.")
     parser.add_argument("--logprob-temp", type=float, default=1.0, help="Logprob softmax temperature.")
@@ -562,48 +682,119 @@ def main() -> None:
         )
     )
 
+    remote_ks = RemoteKnowledgeStoreClient(split=args.stream_hf_split) if args.stream_hf_split else None
+    if remote_ks is not None:
+        # Pre-warm remote ZIP central directory index(es) once on the main thread.
+        seen_zips: set[str] = set()
+        for item in claims:
+            from fetch_averitec_dev import get_remote_zip_url
+
+            zurl = get_remote_zip_url(args.stream_hf_split, item.claim_id)
+            if zurl not in seen_zips:
+                console.print(f"[dim]Indexing remote ZIP directory: {zurl}[/dim]")
+                remote_ks._get_index(zurl)
+                seen_zips.add(zurl)
+
+    io_lock = threading.Lock()
     by_method: dict[str, list[dict[str, Any]]] = {m: [] for m in args.methods}
+    progress_count = 0
 
-    for item in claims:
-        ks_path = resolve_knowledge_store_path(data_dir, item.claim_id)
-        passages = load_knowledge_store(
-            ks_path,
-            claim_id=item.claim_id,
-            chunk_sentences=args.chunk_sentences,
-            stride=args.stride,
-        )
-        retriever = build_retriever(passages, backend=args.retriever)
+    def _process_claim(item: AVeriTeCClaim) -> list[tuple[str, dict[str, Any]]]:
+        nonlocal progress_count
+        pending_methods = [m for m in args.methods if (item.claim_id, m) not in completed]
+        cached_results = [
+            (m, completed[(item.claim_id, m)])
+            for m in args.methods
+            if (item.claim_id, m) in completed
+        ]
+        if not pending_methods:
+            with io_lock:
+                progress_count += 1
+            return cached_results
 
-        for method in args.methods:
-            key = (item.claim_id, method)
-            if key in completed:
-                rec = completed[key]
-                console.print(
-                    f"[dim]Cached[/dim] claim={item.claim_id} method={method} -> {rec['predicted_label']}"
+        # Load knowledge store either from local disk or streamed temp file (deleted immediately after).
+        local_ks = resolve_knowledge_store_path(data_dir, item.claim_id)
+        if local_ks.exists():
+            passages = load_knowledge_store(
+                local_ks,
+                claim_id=item.claim_id,
+                chunk_sentences=args.chunk_sentences,
+                stride=args.stride,
+            )
+            retriever = build_retriever(
+                passages,
+                backend=args.retriever,
+                embed_model=args.embed_model,
+                cache_dir=args.embed_cache_dir,
+                hybrid_pool=args.hybrid_pool,
+            )
+        elif remote_ks is not None:
+            with tempfile.TemporaryDirectory(prefix=f"av_ks_{item.claim_id}_") as tmpdir:
+                tmp_ks = Path(tmpdir) / f"{item.claim_id}.json"
+                remote_ks.extract_to_file(item.claim_id, tmp_ks)
+                passages = load_knowledge_store(
+                    tmp_ks,
+                    claim_id=item.claim_id,
+                    chunk_sentences=args.chunk_sentences,
+                    stride=args.stride,
                 )
-            else:
-                rec = evaluate_single_claim(
-                    item=item,
-                    method=method,
-                    client=client,
-                    retriever=retriever,
-                    max_turns=args.max_turns,
-                    top_k=args.top_k,
-                    num_candidates=args.num_candidates,
-                    proposer_temp=args.proposer_temp,
-                    oracle_miss=args.oracle_miss,
-                    oracle_eps=args.oracle_eps,
-                )
+            retriever = build_retriever(
+                passages,
+                backend=args.retriever,
+                embed_model=args.embed_model,
+                cache_dir=args.embed_cache_dir,
+                hybrid_pool=args.hybrid_pool,
+            )
+        else:
+            raise FileNotFoundError(f"Knowledge store not found: {local_ks}")
+
+        fresh_results: list[tuple[str, dict[str, Any]]] = []
+        for method in pending_methods:
+            rec = evaluate_single_claim(
+                item=item,
+                method=method,
+                client=client,
+                retriever=retriever,
+                max_turns=args.max_turns,
+                top_k=args.top_k,
+                num_candidates=args.num_candidates,
+                proposer_temp=args.proposer_temp,
+                oracle_miss=args.oracle_miss,
+                oracle_eps=args.oracle_eps,
+            )
+            with io_lock:
                 with output_path.open("a", encoding="utf-8") as fh:
                     fh.write(json.dumps(rec) + "\n")
                 status = "[green]PASS[/green]" if rec["correct"] else "[red]FAIL[/red]"
                 url_str = "URL:hit" if rec["gold_url_hit"] else "URL:miss"
                 console.print(
-                    f"claim={item.claim_id} method=[bold]{method:<16}[/bold] "
-                    f"pred={rec['predicted_label']:<34} gold={str(item.label):<34} "
-                    f"{status} ({url_str}, calls={rec['llm_calls']})"
+                    f"[{progress_count + 1}/{len(claims)}] claim={item.claim_id:<4} "
+                    f"method=[bold]{method:<20}[/bold] pred={rec['predicted_label']:<34} "
+                    f"gold={str(item.label):<34} {status} ({url_str}, calls={rec['llm_calls']})"
                 )
-            by_method[method].append(rec)
+            fresh_results.append((method, rec))
+
+        with io_lock:
+            progress_count += 1
+        return cached_results + fresh_results
+
+    if args.claim_workers <= 1:
+        for item in claims:
+            try:
+                for method, rec in _process_claim(item):
+                    by_method[method].append(rec)
+            except Exception as exc:
+                console.print(f"[bold red]ERROR[/bold red] claim={item.claim_id}: {exc}")
+    else:
+        with ThreadPoolExecutor(max_workers=args.claim_workers) as pool:
+            futs = {pool.submit(_process_claim, item): item for item in claims}
+            for fut in as_completed(futs):
+                item = futs[fut]
+                try:
+                    for method, rec in fut.result():
+                        by_method[method].append(rec)
+                except Exception as exc:
+                    console.print(f"[bold red]ERROR[/bold red] claim={item.claim_id}: {exc}")
 
     console.rule("[bold white]Results[/bold white]")
     _print_summary(console, by_method)

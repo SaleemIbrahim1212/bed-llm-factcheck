@@ -16,9 +16,77 @@ from pathlib import Path
 from models import VERDICT_CLASSES
 
 DEV_JSON_URL = "https://huggingface.co/chenxwh/AVeriTeC/resolve/main/data/dev.json"
+TRAIN_JSON_URL = "https://huggingface.co/chenxwh/AVeriTeC/resolve/main/data/train.json"
 DEV_KS_ZIP_URL = (
     "https://huggingface.co/chenxwh/AVeriTeC/resolve/main/data_store/knowledge_store/dev_knowledge_store.zip"
 )
+TRAIN_KS_ZIP_URLS: list[tuple[int, int, str]] = [
+    (
+        0,
+        999,
+        "https://huggingface.co/chenxwh/AVeriTeC/resolve/main/data_store/knowledge_store/train/train_0_999.zip",
+    ),
+    (
+        1000,
+        1999,
+        "https://huggingface.co/chenxwh/AVeriTeC/resolve/main/data_store/knowledge_store/train/train_1000_1999.zip",
+    ),
+    (
+        2000,
+        3067,
+        "https://huggingface.co/chenxwh/AVeriTeC/resolve/main/data_store/knowledge_store/train/train_2000_3067.zip",
+    ),
+]
+
+
+def get_remote_zip_url(split: str, claim_id: int) -> str:
+    """Return the HuggingFace remote ZIP URL containing `<claim_id>.json` for `dev` or `train`."""
+    if split == "dev":
+        return DEV_KS_ZIP_URL
+    if split == "train":
+        for lo, hi, url in TRAIN_KS_ZIP_URLS:
+            if lo <= claim_id <= hi:
+                return url
+        raise ValueError(f"train claim_id {claim_id} out of known range 0..3067")
+    raise ValueError(f"Unsupported split '{split}'; expected 'dev' or 'train'.")
+
+
+class RemoteKnowledgeStoreClient:
+    """Streams individual `<claim_id>.json` files from HuggingFace ZIPs via HTTP Range."""
+
+    def __init__(self, split: str = "train") -> None:
+        self.split = split
+        self._zip_indices: dict[str, dict[str, str]] = {}
+
+    def _get_index(self, zip_url: str) -> dict[str, str]:
+        if zip_url not in self._zip_indices:
+            remote = _HTTPRangeFile(zip_url)
+            with zipfile.ZipFile(remote) as zf:
+                self._zip_indices[zip_url] = {
+                    Path(m).name: m for m in zf.namelist() if m.endswith(".json")
+                }
+        return self._zip_indices[zip_url]
+
+    def extract_to_file(self, claim_id: int, dest_path: Path) -> Path:
+        zip_url = get_remote_zip_url(self.split, claim_id)
+        target = f"{claim_id}.json"
+        index = self._get_index(zip_url)
+        member = index.get(target)
+        if not member:
+            raise FileNotFoundError(f"{target} not found in {zip_url}")
+
+        dest_path.parent.mkdir(parents=True, exist_ok=True)
+        for attempt in range(4):
+            try:
+                remote = _HTTPRangeFile(zip_url)
+                with zipfile.ZipFile(remote) as zf:
+                    data = zf.read(member)
+                dest_path.write_bytes(data)
+                return dest_path
+            except Exception:
+                if attempt == 3:
+                    raise
+        return dest_path
 
 
 class _HTTPRangeFile(io.RawIOBase):

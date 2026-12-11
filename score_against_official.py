@@ -10,7 +10,6 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -20,32 +19,10 @@ from rich.table import Table
 import nltk
 
 _LOCAL_NLTK = Path(__file__).resolve().parent / ".nltk_data"
-nltk.data.path.insert(0, str(_LOCAL_NLTK))
+if _LOCAL_NLTK.exists():
+    nltk.data.path.insert(0, str(_LOCAL_NLTK))
 
 from official_averitec_scorer import AVeriTeCEvaluator
-
-DEV_JSON_URL = "https://huggingface.co/chenxwh/AVeriTeC/resolve/main/data/dev.json"
-OFFICIAL_BASE_URL = (
-    "https://huggingface.co/chenxwh/AVeriTeC/resolve/main/data_store/dev_veracity_prediction.json"
-)
-
-
-def _ensure_nltk_resources() -> None:
-    for res_path, pkg in (
-        ("tokenizers/punkt_tab/english/", "punkt_tab"),
-        ("corpora/wordnet", "wordnet"),
-    ):
-        try:
-            nltk.data.find(res_path)
-        except LookupError:
-            _LOCAL_NLTK.mkdir(parents=True, exist_ok=True)
-            nltk.download(pkg, download_dir=str(_LOCAL_NLTK), quiet=True)
-
-
-def _ensure_file(path: Path, url: str) -> None:
-    if not path.exists():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        urllib.request.urlretrieve(url, path)
 
 _PASSAGE_LINE_RE = re.compile(r"^- \[[^|]+\|\s*([^|]+)\|\s*score=[^\]]+\]\s*(.*)$")
 
@@ -69,9 +46,9 @@ def _extract_qa_evidence(record: dict[str, Any], max_per_turn: int = 1) -> list[
             else:
                 url = (turn.get("urls") or [""])[0]
                 text = ln
-            # Keep answer concise (~first 2 sentences, matching AVeriTeC answer lengths)
+            # Keep answer concise (~first 2 sentences, capped at 300 chars like AVeriTeC answers)
             sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text) if s.strip()]
-            short_ans = " ".join(sentences[:2]) if sentences else text[:300]
+            short_ans = (" ".join(sentences[:2]) if sentences else text)[:300]
             evidence.append({"question": question, "answer": short_ans, "url": url})
             added += 1
             if added >= max_per_turn:
@@ -135,17 +112,24 @@ def main() -> None:
         action="store_true",
         help="Also score the official baseline on all 500 dev claims as a reference sanity check.",
     )
+    parser.add_argument(
+        "--no-official-baseline",
+        action="store_true",
+        help="Skip comparing against official_baseline_dev_pred.json (use when scoring train split).",
+    )
     args = parser.parse_args()
 
     console = Console(width=120)
-    _ensure_nltk_resources()
-    _ensure_file(Path(args.dev_json), DEV_JSON_URL)
-    _ensure_file(Path(args.official_baseline), OFFICIAL_BASE_URL)
     evaluator = AVeriTeCEvaluator(metric="meteor")
 
     full_dev = json.loads(Path(args.dev_json).read_text(encoding="utf-8"))
-    official_base = json.loads(Path(args.official_baseline).read_text(encoding="utf-8"))
-    official_by_id = {int(item["claim_id"]): item for item in official_base}
+    gold_by_id: dict[int, dict[str, Any]] = {
+        int(item.get("claim_id", idx)): item for idx, item in enumerate(full_dev)
+    }
+    official_by_id: dict[int, dict[str, Any]] = {}
+    if not args.no_official_baseline and Path(args.official_baseline).exists():
+        official_base = json.loads(Path(args.official_baseline).read_text(encoding="utf-8"))
+        official_by_id = {int(item["claim_id"]): item for item in official_base}
 
     # Group our JSONL predictions by method
     by_method: dict[str, dict[int, dict[str, Any]]] = {}
@@ -158,20 +142,21 @@ def main() -> None:
 
     # Determine common claim_ids evaluated across all methods
     claim_ids = sorted(set.intersection(*(set(m.keys()) for m in by_method.values())))
-    targets = [full_dev[cid] for cid in claim_ids]
+    targets = [gold_by_id[cid] for cid in claim_ids]
 
     rows: list[tuple[str, dict[str, float]]] = []
 
-    if args.include_full_500:
+    if args.include_full_500 and official_by_id:
         official_500 = [official_by_id[i] for i in range(len(full_dev))]
         rows.append(("Official BLOOM-7b (All 500 dev)", evaluate_predictions(evaluator, official_500, full_dev)))
 
-    # Official baseline on the EXACT SAME claim slice
-    official_slice = [official_by_id[cid] for cid in claim_ids]
-    rows.append((f"Official BLOOM-7b (Same {len(claim_ids)})", evaluate_predictions(evaluator, official_slice, targets)))
+    # Official baseline on the EXACT SAME claim slice (dev only)
+    if official_by_id and all(cid in official_by_id for cid in claim_ids):
+        official_slice = [official_by_id[cid] for cid in claim_ids]
+        rows.append((f"Official BLOOM-7b (Same {len(claim_ids)})", evaluate_predictions(evaluator, official_slice, targets)))
 
     # Our methods on the EXACT SAME claim slice
-    for method in ("bed_select", "free", "class_aware_free"):
+    for method in ("bed_select", "parallel_multi_query", "free", "class_aware_free"):
         if method not in by_method:
             continue
         preds = []

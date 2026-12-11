@@ -11,7 +11,10 @@ __pycache__/
 venv/
 *.egg-info/
 
-# Downloaded corpora & NLTK caches (fetched via scripts)
+# Downloaded corpora, embedding caches & NLTK caches (fetched via scripts)
 data/averitec_dev/
+data/averitec_train/
+cache/
 .nltk_data/
 *.zip
+*.npy

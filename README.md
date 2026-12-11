@@ -65,24 +65,43 @@ Selectively extracts only the needed per-claim `<claim_id>.json` files from the 
 python fetch_averitec_dev.py --per-class 3
 ```
 
-### Step B — Run evaluation (`bed_select` vs. `class_aware_free` vs. `free`)
-Automatically checkpoints every claim to JSONL so interrupted runs resume cleanly:
+### Step B — Run evaluation (`bed_select` vs. `parallel_multi_query` vs. `free`)
+Automatically checkpoints every claim to JSONL so interrupted runs resume cleanly. Supports three retriever backends:
+- `--retriever bm25` — fast lexical baseline
+- `--retriever hybrid --hybrid-pool 300` — BM25 top-300 pre-filter -> `mixedbread-ai/mxbai-embed-large-v1` dense reranking (~5s/claim on GPU)
+- `--retriever faiss --embed-cache-dir cache/embeddings` — full dense index over all chunks with `.npy` disk caching
 
 ```bash
+# Example: Hybrid dense retrieval on AVeriTeC train (streams per-claim stores on demand)
+python fetch_averitec_dev.py --split train --per-class 25 --claims-only
+
 python averitec_eval.py \
-  --data-dir data/averitec_dev \
-  --claims-file dev_stratified_12.json \
-  --methods bed_select class_aware_free free \
+  --data-dir data/averitec_train \
+  --claims-file train_stratified_100.json \
+  --stream-hf-split train \
+  --limit 20 \
+  --retriever hybrid \
+  --hybrid-pool 300 \
+  --methods bed_select parallel_multi_query free \
+  --proposer-temp 0.6 \
   --max-turns 2 \
   --top-k 3 \
+  --claim-workers 2 \
   --model meta-llama/llama-3.1-8b-instruct \
-  --output results/averitec_real_dev12_llama31_8b.jsonl
+  --output results/averitec_train20_dense_llama31_8b.jsonl
 ```
 
-### Step C — Score against the official AVeriTeC Shared-Task baseline
-Scores your JSONL output head-to-head against the official `AVeriTeC-BLOOM-7b` baseline using the exact official Hungarian-METEOR `AVeriTeCEvaluator` (auto-downloads `dev.json`, official baseline predictions, and NLTK `punkt_tab`/`wordnet` if missing):
+### Step C — Score with the official AVeriTeC Shared-Task Scorer
+Uses the exact official Hungarian-METEOR `AVeriTeCEvaluator`:
 
 ```bash
+# Score train split
+python score_against_official.py \
+  --eval-jsonl results/averitec_train20_dense_llama31_8b.jsonl \
+  --dev-json data/averitec_train/train_stratified_100.json \
+  --no-official-baseline
+
+# Score dev split head-to-head against official AVeriTeC-BLOOM-7b baseline
 python score_against_official.py \
   --eval-jsonl results/averitec_real_dev12_llama31_8b.jsonl \
   --include-full-500
@@ -90,7 +109,7 @@ python score_against_official.py \
 
 ---
 
-## 4. Other Scripts & Custom Retrievers
+## 4. Other Scripts
 
 - **Post-cutoff strictly myopic 1-turn benchmark (4 unseen 2025–2026 claims):**
   ```bash
@@ -100,12 +119,24 @@ python score_against_official.py \
   ```bash
   python main.py --compare --model meta-llama/llama-3.1-8b-instruct --oracle-miss 0.10 --oracle-eps 0.04 --logprob-temp 1.0
   ```
-- **Swap BM25 for FAISS + `mxbai-embed-large-v1`:**
-  Implement `BaseRetriever` (from `retriever.py`) and register it inside `build_retriever()` in `averitec_data.py`, then pass `--retriever faiss` to `averitec_eval.py`.
 
 ---
 
-## Pilot Results (Official AVeriTeC `dev`, `N = 12` Stratified, `meta-llama/llama-3.1-8b-instruct`, BM25 `top_k=3`, `max_turns=2`)
+## Results
+
+### Paired BM25 vs. Hybrid Dense (`mxbai-embed-large-v1`) on AVeriTeC `train` (`N = 20` Stratified, `Llama-3.1-8B`, `max_turns=2`, `top_k=3`)
+
+| Method | Retriever | Acc | Macro-F1 | Q-Only | Q+A | AV@0.20 | **AV@0.25*** | AV@0.30 | Avg Calls |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `bed_select` (`temp=1.1`) | BM25 | 30.0% | 0.251 | 0.362 | 0.221 | 0.200 | 0.050 | 0.000 | 95.0 |
+| `bed_select` (`temp=1.1`) | Hybrid Dense | 30.0% | 0.229 | 0.353 | 0.241 | 0.100 | 0.100 | 0.100 | 95.0 |
+| **`bed_select` (`temp=0.6`)** | **Hybrid Dense** | 35.0% | 0.293 | 0.378 | **0.257** | 0.250 | 0.150 | 0.100 | 95.0 |
+| `free` | BM25 | 45.0% | 0.390 | 0.363 | 0.217 | 0.200 | 0.150 | 0.000 | 3.0 |
+| `free` | Hybrid Dense | 35.0% | 0.343 | **0.395** | 0.241 | 0.200 | 0.150 | 0.100 | 3.0 |
+| `parallel_multi_query` | BM25 | 45.0% | 0.365 | **0.395** | 0.241 | 0.300 | 0.200 | 0.000 | 2.0 |
+| **`parallel_multi_query`** | **Hybrid Dense** | **50.0%** | **0.430** | 0.355 | 0.254 | **0.350** | **0.250** | **0.200** | **2.0** |
+
+### Pilot Results on Official AVeriTeC `dev` (`N = 12` Stratified, `Llama-3.1-8B`, BM25 `top_k=3`, `max_turns=2`)
 
 | System | Acc | Macro-F1 | Q-Only | Q+A | AV@0.20 | **AV@0.25*** | AV@0.30 |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |

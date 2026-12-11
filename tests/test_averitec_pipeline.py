@@ -76,3 +76,48 @@ def test_end_to_end_mock_averitec_eval_and_metrics() -> None:
     assert metrics["accuracy"] == 1.0
     assert metrics["macro_f1"] == 1.0
     assert metrics["gold_url_recall"] == 1.0
+
+
+def test_faiss_and_hybrid_retrievers_with_mock_encoder(tmp_path: Path) -> None:
+    import numpy as np
+
+    from dense_retriever import FAISSRetriever, HybridFAISSRetriever
+
+    class _ToyEncoder:
+        """Deterministic 3D keyword encoder for offline FAISS tests."""
+
+        def encode(self, texts: list[str], batch_size=None, max_length=512, is_query=False):
+            vecs = []
+            for t in texts:
+                tl = t.lower()
+                v = np.array(
+                    [
+                        1.0 if ("emission" in tl or "scope" in tl) else 0.05,
+                        1.0 if ("tariff" in tl or "wafer" in tl) else 0.05,
+                        1.0 if ("rail" in tl or "tunnel" in tl) else 0.05,
+                    ],
+                    dtype=np.float32,
+                )
+                v /= np.linalg.norm(v)
+                vecs.append(v)
+            return np.vstack(vecs)
+
+    ks_path = resolve_knowledge_store_path(MOCK_DATA_DIR, claim_id=0)
+    passages = load_knowledge_store(ks_path, claim_id=0)
+    enc = _ToyEncoder()
+
+    faiss_ret = FAISSRetriever(passages, encoder=enc, cache_dir=tmp_path)
+    hits = faiss_ret.retrieve("Scope 1 2 3 carbon emissions audit", top_k=2)
+    assert len(hits) == 2
+    assert hits[0].score > 0.9
+
+    # Second instantiation should hit the saved .npy cache cleanly
+    faiss_cached = FAISSRetriever(passages, encoder=enc, cache_dir=tmp_path)
+    hits2 = faiss_cached.retrieve("Scope 1 2 3 carbon emissions audit", top_k=1)
+    assert len(list(tmp_path.glob("emb_*.npy"))) == 1
+    assert hits2[0].doc_id in {h.doc_id for h in hits}
+    assert abs(hits2[0].score - hits[0].score) < 1e-4
+
+    hybrid_ret = HybridFAISSRetriever(passages, encoder=enc, candidate_pool=4)
+    hyb_hits = hybrid_ret.retrieve("NordGrid emissions Scope 1", top_k=2)
+    assert len(hyb_hits) == 2

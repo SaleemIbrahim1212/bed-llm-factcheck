@@ -221,16 +221,29 @@ def resolve_knowledge_store_path(data_dir: str | Path, claim_id: int) -> Path:
 def build_retriever(
     passages: list[RetrievedPassage],
     backend: str = "bm25",
+    embed_model: str = "mixedbread-ai/mxbai-embed-large-v1",
+    cache_dir: str | Path | None = None,
+    hybrid_pool: int = 300,
 ) -> BaseRetriever:
-    """Factory for per-claim retrievers.
-
-    Swap in FAISS + `mixedbread-ai/mxbai-embed-large-v1` here when running full AVeriTeC:
-        if backend == "faiss":
-            return FAISSRetriever(passages, model_name="mixedbread-ai/mxbai-embed-large-v1")
-    """
+    """Factory for per-claim retrievers (`bm25`, `faiss`, or `hybrid`)."""
     if backend == "bm25":
         return BM25ToyRetriever(corpus=passages)
+    if backend == "faiss":
+        from dense_retriever import FAISSRetriever
+
+        return FAISSRetriever(
+            corpus=passages,
+            model_name=embed_model,
+            cache_dir=cache_dir,
+        )
+    if backend == "hybrid":
+        from dense_retriever import HybridFAISSRetriever
+
+        return HybridFAISSRetriever(
+            corpus=passages,
+            model_name=embed_model,
+            candidate_pool=hybrid_pool,
+        )
     raise ValueError(
-        f"Unsupported retriever backend '{backend}'. "
-        "Built-in option: 'bm25'. Add your custom FAISSRetriever inside averitec_data.build_retriever()."
+        f"Unsupported retriever backend '{backend}'. Supported: 'bm25', 'faiss', 'hybrid'."
     )
